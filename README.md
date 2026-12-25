@@ -1,6 +1,10 @@
 [English](./README.md) | [中文](./README_zh_CN.md)
 # OriginLang
 
+Java 是一种面向对象、跨平台的编程语言，广泛用于企业级后端与大型系统开发。
+
+GitHub: https://github.com/openjdk/jdk
+
 Enterprise-grade Java foundation codebase.
 
 ## Overview
@@ -89,3 +93,16 @@ mvn -Pgithub deploy
 # Alternative deploy command
 # mvn clean deploy --settings .github/settings.xml
 ```
+
+## Bazel
+
+本仓库保留原生包管理与构建，同时作为 Bazel 模块 `originlang_java`。
+Bazel 只编排原生命令，不接管依赖图。
+
+```bash
+bazel build //:build
+bazel build //:test
+```
+
+原生构建：根工程 `mvn clean install`；markdown：`cd markdown && mvn test`。
+Bazel 入口封装独立的 markdown 模块；Spring 多模块继续走 Maven。

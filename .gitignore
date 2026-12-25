@@ -38,5 +38,14 @@ build/
 
 ### Mac OS ###
 .DS_Store
+Thumbs.db
+.workbuddy/
 
 /**/src/main/resources/static/
+# Bazel
+/bazel-*
+/MODULE.bazel.lock
+/user.bazelrc
+
+# Bazel Vendor Mode：vendor_src 不入库
+vendor_src/

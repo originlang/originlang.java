@@ -1,0 +1,198 @@
+{
+  "source": "---\ntitle: Demo\n---\n\n# Hello\n\nA [link](https://example.com) and `code`.\n\n- [x] done\n",
+  "ir": {
+    "irVersion": "1.0.0",
+    "root": {
+      "type": "root",
+      "stableId": "root",
+      "sourcePos": {
+        "start": { "line": 1, "column": 1, "offset": 0 },
+        "end": { "line": 9, "column": 11, "offset": 83 }
+      },
+      "children": [
+        {
+          "type": "yamlFrontmatter",
+          "value": "title: Demo",
+          "sourcePos": {
+            "start": { "line": 1, "column": 1, "offset": 0 },
+            "end": { "line": 3, "column": 4, "offset": 19 }
+          }
+        },
+        {
+          "type": "heading",
+          "attrs": { "depth": 1 },
+          "sourcePos": {
+            "start": { "line": 5, "column": 1, "offset": 21 },
+            "end": { "line": 5, "column": 8, "offset": 28 }
+          },
+          "children": [
+            {
+              "type": "text",
+              "value": "Hello",
+              "sourcePos": {
+                "start": { "line": 5, "column": 3, "offset": 23 },
+                "end": { "line": 5, "column": 8, "offset": 28 }
+              }
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "sourcePos": {
+            "start": { "line": 7, "column": 1, "offset": 30 },
+            "end": { "line": 7, "column": 42, "offset": 71 }
+          },
+          "children": [
+            {
+              "type": "text",
+              "value": "A ",
+              "sourcePos": {
+                "start": { "line": 7, "column": 1, "offset": 30 },
+                "end": { "line": 7, "column": 3, "offset": 32 }
+              }
+            },
+            {
+              "type": "link",
+              "attrs": { "url": "https://example.com" },
+              "sourcePos": {
+                "start": { "line": 7, "column": 3, "offset": 32 },
+                "end": { "line": 7, "column": 30, "offset": 59 }
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "value": "link",
+                  "sourcePos": {
+                    "start": { "line": 7, "column": 4, "offset": 33 },
+                    "end": { "line": 7, "column": 8, "offset": 37 }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "value": " and ",
+              "sourcePos": {
+                "start": { "line": 7, "column": 30, "offset": 59 },
+                "end": { "line": 7, "column": 35, "offset": 64 }
+              }
+            },
+            {
+              "type": "inlineCode",
+              "value": "code",
+              "sourcePos": {
+                "start": { "line": 7, "column": 35, "offset": 64 },
+                "end": { "line": 7, "column": 41, "offset": 70 }
+              }
+            },
+            {
+              "type": "text",
+              "value": ".",
+              "sourcePos": {
+                "start": { "line": 7, "column": 41, "offset": 70 },
+                "end": { "line": 7, "column": 42, "offset": 71 }
+              }
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "attrs": { "ordered": false, "spread": false },
+          "sourcePos": {
+            "start": { "line": 9, "column": 1, "offset": 73 },
+            "end": { "line": 9, "column": 11, "offset": 83 }
+          },
+          "children": [
+            {
+              "type": "listItem",
+              "attrs": { "checked": true },
+              "sourcePos": {
+                "start": { "line": 9, "column": 1, "offset": 73 },
+                "end": { "line": 9, "column": 11, "offset": 83 }
+              },
+              "children": [
+                {
+                  "type": "paragraph",
+                  "sourcePos": {
+                    "start": { "line": 9, "column": 7, "offset": 79 },
+                    "end": { "line": 9, "column": 11, "offset": 83 }
+                  },
+                  "children": [
+                    {
+                      "type": "text",
+                      "value": "done",
+                      "sourcePos": {
+                        "start": { "line": 9, "column": 7, "offset": 79 },
+                        "end": { "line": 9, "column": 11, "offset": 83 }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "meta": {
+      "flavor": "GFM+frontmatter",
+      "flavorVersion": "0.31.2",
+      "backend": "spec:reference",
+      "backendVersion": "1.0.0",
+      "sourceSha256": "a69a59e2a537b1b6d31beae285070348070c19f0669d668e012244d1c3321085",
+      "sourceBytes": 84,
+      "lineCount": 9,
+      "nodeCount": 15,
+      "truncated": false,
+      "hasUnsafeHtml": false,
+      "supportsRoundTrip": true
+    }
+  },
+  "exampleToolCalls": [
+    {
+      "step": 1,
+      "tool": "md_parse",
+      "input": { "source": "见上方 source", "flavor": "GFM", "includeFullIr": false },
+      "result": {
+        "docId": "doc_7Rk9mQ2xAbcDeFgh",
+        "version": 1,
+        "flavor": "GFM",
+        "flavorVersion": "0.31.2",
+        "backend": "rust:comrak",
+        "nodeCount": 15,
+        "sourceBytes": 84,
+        "outline": [
+          { "pointer": "/children/0", "type": "yamlFrontmatter", "text": "title: Demo" },
+          { "pointer": "/children/1", "type": "heading", "text": "Hello" }
+        ],
+        "truncated": false
+      }
+    },
+    {
+      "step": 2,
+      "tool": "md_query",
+      "input": { "docId": "doc_7Rk9mQ2xAbcDeFgh", "version": 1, "pointer": "/children/1", "depth": 1 },
+      "note": "确认 heading 的 pointer 与 attrs.depth 后再构造 patch。"
+    },
+    {
+      "step": 3,
+      "tool": "md_apply_patch",
+      "input": {
+        "docId": "doc_7Rk9mQ2xAbcDeFgh",
+        "version": 1,
+        "dryRun": true,
+        "idempotencyKey": "example-20261212-0001",
+        "patches": [
+          { "op": "setAttrs", "path": "/children/1", "attrs": { "depth": 2 }, "note": "一级标题降为二级" },
+          {
+            "op": "insert",
+            "path": "/children/2",
+            "position": "append",
+            "value": { "type": "paragraph", "children": [{ "type": "text", "value": "Appended." }] }
+          }
+        ]
+      },
+      "note": "先看 diff；确认后再以 dryRun=false 重放同一 idempotencyKey 生成草稿版本。"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+package(default_visibility = ["//visibility:public"])
+
+# Spring 多模块仍走 Maven。Bazel 只封装独立的 markdown 模块，避免接管整棵 reactor。
+alias(
+    name = "build",
+    actual = "//markdown:build",
+)
+
+alias(
+    name = "test",
+    actual = "//markdown:test",
+)
+
+alias(
+    name = "markdown",
+    actual = "//markdown:build",
+)

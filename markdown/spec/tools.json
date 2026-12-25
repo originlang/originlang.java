@@ -1,0 +1,518 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "manifestVersion": "1.0.0",
+  "irVersion": "1.0.0",
+  "title": "OriginLang Markdown 工具清单",
+  "description": "把进程内库函数包装成 AI 可调用的工具契约。所有输入/输出均为可序列化 JSON；不向模型暴露闭包、AST 指针或文件句柄。",
+  "conventions": {
+    "handle": "md_parse 返回不透明 docId（格式 doc_ + 8~64 位 base64url）和 version（从 1 递增）。所有后续工具都必须同时传 docId 与 version 做乐观并发校验；句柄空闲 30 分钟后失效，返回 DOC_NOT_FOUND。",
+    "addressing": "节点地址使用 RFC 6901 JSON Pointer，根节点写作 \"/\"（内部映射为空指针），例如 /children/1/children/0。也可用 stableId 寻址，抵抗兄弟节点插入造成的漂移。",
+    "state": "parse 建立只读快照；apply_patch 在服务端生成新的草稿版本（dryRun=true 时不落草稿）；commit 才写回目标。version 不匹配一律 VERSION_CONFLICT，模型需重新 query 后再试。",
+    "idempotency": "idempotencyKey 作用域为 (docId, 工具名)，有效期 24 小时；重复请求返回首次结果而不重复执行。",
+    "resultSlimming": "默认不返回整棵 AST（includeFullIr=false），用 query 按指针取子树；任何列表默认截断到 50 条并返回 total / nextCursor。",
+    "security": "path 参数只接受工作区内相对路径，禁止 .. 与绝对路径；身份与租户从会话上下文取，不是工具参数；html 渲染默认消毒，禁止 unsafe link scheme。"
+  },
+  "tools": [
+    {
+      "name": "md_parse",
+      "title": "解析 Markdown",
+      "tier": "core",
+      "description": "把 Markdown 源码或工作区文件解析为 JSON IR，并返回后续工具使用的 docId/version。当用户给出原始 Markdown、要求检查结构或准备编辑时使用；已持有 docId 时不要重复 parse，直接用 md_query。",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          { "required": ["source"], "not": { "required": ["path"] } },
+          { "required": ["path"], "not": { "required": ["source"] } }
+        ],
+        "properties": {
+          "source": { "type": "string", "description": "Markdown 原文。与 path 二选一。" },
+          "path": {
+            "type": "string",
+            "pattern": "^(?!\\/)(?!.*\\.\\.)(?:[^/\\\\]+/)*[^/\\\\]+$",
+            "description": "工作区内相对路径。与 source 二选一，禁止绝对路径与 ..。"
+          },
+          "flavor": { "type": "string", "enum": ["CommonMark", "GFM", "MDX"], "default": "GFM" },
+          "includeSourcePositions": { "type": "boolean", "default": true },
+          "includeFullIr": { "type": "boolean", "default": false, "description": "默认只返回 outline；需要完整 IR 时显式打开。" },
+          "maxNodes": { "type": "integer", "minimum": 1, "maximum": 100000, "default": 5000 },
+          "maxBytes": { "type": "integer", "minimum": 1, "maximum": 10485760, "default": 2097152 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["docId", "version", "flavor", "flavorVersion", "nodeCount", "outline", "truncated"],
+        "properties": {
+          "docId": { "type": "string", "pattern": "^doc_[A-Za-z0-9_-]{8,64}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "flavor": { "type": "string" },
+          "flavorVersion": { "type": "string" },
+          "backend": { "type": "string" },
+          "nodeCount": { "type": "integer", "minimum": 0 },
+          "sourceBytes": { "type": "integer", "minimum": 0 },
+          "root": { "type": "object", "description": "JSON IR 根节点，仅 includeFullIr=true 时出现，schema 见 json-ir.schema.json。" },
+          "outline": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": ["pointer", "type", "text"],
+              "properties": {
+                "pointer": { "type": "string" },
+                "type": { "type": "string" },
+                "text": { "type": "string" }
+              }
+            }
+          },
+          "truncated": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "name": "md_query",
+      "title": "查询 IR 节点",
+      "tier": "core",
+      "description": "按 JSON Pointer、stableId 或节点类型定位并返回子树。用于理解文档结构、为 patch 收集确切 path，以及分页读取大文档。不要用它渲染最终输出（用 md_render）。",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["docId", "version"],
+        "oneOf": [
+          {
+            "required": ["pointer"],
+            "not": { "anyOf": [{ "required": ["stableId"] }, { "required": ["type"] }] }
+          },
+          {
+            "required": ["stableId"],
+            "not": { "anyOf": [{ "required": ["pointer"] }, { "required": ["type"] }] }
+          },
+          {
+            "required": ["type"],
+            "not": { "anyOf": [{ "required": ["pointer"] }, { "required": ["stableId"] }] }
+          }
+        ],
+        "properties": {
+          "docId": { "type": "string", "pattern": "^doc_[A-Za-z0-9_-]{8,64}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "pointer": { "type": "string", "minLength": 1, "description": "RFC 6901 指针，根节点为 /。" },
+          "stableId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+          "type": { "type": "string", "description": "按节点类型查找全部匹配，如 heading / link。" },
+          "depth": { "type": "integer", "minimum": 0, "maximum": 10, "default": 1, "description": "返回子树深度，0 只返回节点自身。" },
+          "filter": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "对 type 查询的附加过滤条件。",
+            "properties": {
+              "attrs": { "type": "object", "description": "属性需逐项相等，如 {depth: 2}。" },
+              "textContains": { "type": "string" }
+            }
+          },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 },
+          "cursor": { "type": "string", "description": "上一次响应返回的 nextCursor。" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["matches", "total", "truncated"],
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["pointer", "stableId", "type", "node"],
+              "properties": {
+                "pointer": { "type": "string" },
+                "stableId": { "type": "string" },
+                "type": { "type": "string" },
+                "node": { "type": "object", "description": "按 depth 裁剪后的 IR 节点。" }
+              }
+            }
+          },
+          "total": { "type": "integer", "minimum": 0 },
+          "nextCursor": { "type": "string" },
+          "truncated": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "name": "md_apply_patch",
+      "title": "声明式修改 Markdown",
+      "tier": "core",
+      "description": "提交一组有序 patch，默认 dryRun=true，只返回 diff 与结果预览，不落草稿。模型确认后才用 dryRun=false 生成草稿版本，最后用 md_commit 写回。这是替代各语言 modify(ast) 回调的唯一入口。",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["docId", "version", "patches", "idempotencyKey"],
+        "properties": {
+          "docId": { "type": "string", "pattern": "^doc_[A-Za-z0-9_-]{8,64}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "dryRun": { "type": "boolean", "default": true },
+          "idempotencyKey": { "type": "string", "pattern": "^[A-Za-z0-9._-]{8,128}$" },
+          "patches": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": { "$ref": "#/$defs/patch" }
+          }
+        },
+        "$defs": {
+          "patch": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "path"],
+            "properties": {
+              "op": { "type": "string", "enum": ["insert", "replace", "delete", "move", "setAttrs"] },
+              "path": { "type": "string", "minLength": 1, "description": "目标节点指针，根节点为 /。序列中每个 patch 看到的是前一个 patch 的结果（与 RFC 6902 一致）。" },
+              "position": {
+                "type": "string",
+                "enum": ["before", "after", "prepend", "append"],
+                "description": "insert / move 必填。before/after 以 path（或 move 的 anchorPath）为兄弟锚点；prepend/append 插入其 children。"
+              },
+              "anchorPath": { "type": "string", "minLength": 1, "description": "move 必填：移动目标处的锚点节点指针。" },
+              "value": { "type": "object", "description": "insert / replace 必填：完整 IR 节点，必须含 type。" },
+              "attrs": { "type": "object", "description": "setAttrs 必填：与现有 attrs 浅合并，不用传整个 attrs。" },
+              "note": { "type": "string", "maxLength": 200, "description": "写入审计日志的人类可读说明。" }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "op": { "const": "insert" } }, "required": ["op"] },
+                "then": { "required": ["path", "position", "value"] }
+              },
+              {
+                "if": { "properties": { "op": { "const": "replace" } }, "required": ["op"] },
+                "then": { "required": ["path", "value"] }
+              },
+              {
+                "if": { "properties": { "op": { "const": "delete" } }, "required": ["op"] },
+                "then": { "required": ["path"] }
+              },
+              {
+                "if": { "properties": { "op": { "const": "move" } }, "required": ["op"] },
+                "then": { "required": ["path", "anchorPath", "position"] }
+              },
+              {
+                "if": { "properties": { "op": { "const": "setAttrs" } }, "required": ["op"] },
+                "then": { "required": ["path", "attrs"] }
+              }
+            ]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["docId", "version", "dryRun", "applied", "diff", "changes"],
+        "properties": {
+          "docId": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1, "description": "dryRun=true 时仍为当前版本；false 时为新草稿版本。" },
+          "dryRun": { "type": "boolean" },
+          "applied": { "type": "integer", "minimum": 0 },
+          "diff": { "type": "string", "description": "unified diff；dryRun 时也返回，供模型先确认。" },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["op", "path"],
+              "properties": {
+                "op": { "type": "string" },
+                "path": { "type": "string" },
+                "note": { "type": "string" }
+              }
+            }
+          },
+          "preview": { "type": "string", "description": "应用后的 Markdown 预览，最多 4000 字符。" },
+          "truncated": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "name": "md_commit",
+      "title": "提交修改到文件",
+      "tier": "core",
+      "description": "把已确认的草稿版本写回工作区文件，或直接返回最终 Markdown。仅在模型已展示 diff 且用户确认后调用；写文件是不可回滚操作。",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["docId", "version", "idempotencyKey"],
+        "properties": {
+          "docId": { "type": "string", "pattern": "^doc_[A-Za-z0-9_-]{8,64}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "targetPath": {
+            "type": "string",
+            "pattern": "^(?!\\/)(?!.*\\.\\.)(?:[^/\\\\]+/)*[^/\\\\]+$",
+            "description": "工作区内相对路径。省略时只返回 content，不写文件。"
+          },
+          "format": { "type": "string", "enum": ["markdown", "html"], "default": "markdown" },
+          "sanitize": { "type": "boolean", "default": true, "description": "format=html 时是否消毒输出。" },
+          "idempotencyKey": { "type": "string", "pattern": "^[A-Za-z0-9._-]{8,128}$" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["docId", "version", "diff"],
+        "properties": {
+          "docId": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
+          "writtenPath": { "type": "string", "description": "未指定 targetPath 时省略。" },
+          "content": { "type": "string", "description": "未写文件时的最终内容，最多 20000 字符。" },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "diff": { "type": "string" },
+          "truncated": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "name": "md_validate",
+      "title": "校验 Markdown / IR",
+      "tier": "core",
+      "description": "检查语法合规、IR 结构、不安全 HTML 与断链，返回带位置和修复提示的诊断。修改前后都可调用；不要用它代替 md_render 生成内容。",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": ["docId", "version"],
+            "not": { "required": ["source"] }
+          },
+          {
+            "required": ["source"],
+            "not": { "anyOf": [{ "required": ["docId"] }, { "required": ["version"] }] }
+          }
+        ],
+        "properties": {
+          "docId": { "type": "string", "pattern": "^doc_[A-Za-z0-9_-]{8,64}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "source": { "type": "string", "description": "不依赖 docId，直接校验原始源码。" },
+          "flavor": { "type": "string", "enum": ["CommonMark", "GFM", "MDX"] },
+          "rules": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "enum": ["syntax", "ir-schema", "unsafe-html", "links"] },
+            "default": ["syntax", "ir-schema", "unsafe-html", "links"]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["valid", "diagnostics", "counts"],
+        "properties": {
+          "valid": { "type": "boolean" },
+          "diagnostics": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "required": ["severity", "code", "message"],
+              "properties": {
+                "severity": { "type": "string", "enum": ["error", "warning", "info"] },
+                "code": { "type": "string" },
+                "message": { "type": "string" },
+                "pointer": { "type": "string" },
+                "sourcePos": { "type": "object", "description": "见 json-ir.schema.json 的 position。" },
+                "hint": { "type": "string", "description": "给模型的自我修正建议。" }
+              }
+            }
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "error": { "type": "integer", "minimum": 0 },
+              "warning": { "type": "integer", "minimum": 0 },
+              "info": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "truncated": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "name": "md_render",
+      "title": "渲染 Markdown / HTML",
+      "tier": "core",
+      "description": "把当前版本渲染为最终文本。format=markdown 走无损 round-trip（保留原始空白风格）；format=html 默认消毒。只做读取和转换，不修改文档状态。",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["docId", "version"],
+        "properties": {
+          "docId": { "type": "string", "pattern": "^doc_[A-Za-z0-9_-]{8,64}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "format": { "type": "string", "enum": ["markdown", "html"], "default": "markdown" },
+          "preserveFormatting": { "type": "boolean", "default": true, "description": "仅 markdown 有效；false 时输出规范化排版。" },
+          "sanitize": { "type": "boolean", "default": true, "description": "仅 html 有效。" },
+          "maxChars": { "type": "integer", "minimum": 1, "maximum": 200000, "default": 20000 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["format", "content", "truncated"],
+        "properties": {
+          "format": { "type": "string", "enum": ["markdown", "html"] },
+          "content": { "type": "string" },
+          "truncated": { "type": "boolean" },
+          "sanitized": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "name": "md_extract",
+      "title": "抽取结构化视图",
+      "tier": "core",
+      "description": "从文档抽取目录、链接、frontmatter 或按标题切块（供 RAG）。当模型只需要某类信息时用本工具，避免把整篇文档拉进上下文。",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["docId", "version", "kind"],
+        "properties": {
+          "docId": { "type": "string", "pattern": "^doc_[A-Za-z0-9_-]{8,64}$" },
+          "version": { "type": "integer", "minimum": 1 },
+          "kind": { "type": "string", "enum": ["toc", "links", "frontmatter", "chunk"] },
+          "options": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "maxDepth": { "type": "integer", "minimum": 1, "maximum": 6, "description": "toc：最大标题层级。" },
+              "internalOnly": { "type": "boolean", "description": "links：只返回站内链接。" },
+              "includeFragments": { "type": "boolean", "description": "links：是否包含 #锚点。" },
+              "format": { "type": "string", "enum": ["json", "raw"], "description": "frontmatter：解析为 JSON 或返回原文。" },
+              "byHeading": { "type": "boolean", "description": "chunk：按标题切块，默认 true。" },
+              "maxChars": { "type": "integer", "minimum": 100, "maximum": 20000, "description": "chunk：单块最大字符数。" },
+              "overlapChars": { "type": "integer", "minimum": 0, "maximum": 2000, "description": "chunk：相邻块重叠字符数。" }
+            }
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["kind", "items", "truncated"],
+        "properties": {
+          "kind": { "type": "string" },
+          "items": { "type": "array", "items": { "type": "object" }, "description": "结构随 kind 变化：toc 为 {depth,text,pointer}；links 为 {url,title,pointer,internal}；frontmatter 为 {key,value}；chunk 为 {pointer,heading,text}。" },
+          "total": { "type": "integer", "minimum": 0 },
+          "truncated": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "name": "md_list_flavors",
+      "title": "列出支持的语法风格",
+      "tier": "optional",
+      "description": "能力协商：声明当前后端支持的 CommonMark/GFM/MDX 版本、扩展与无损回写能力。当模型不确定某语法是否可用时先调用它，避免臆测。",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["flavors"],
+        "properties": {
+          "flavors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "version", "backend", "supportsRoundTrip"],
+              "properties": {
+                "name": { "type": "string" },
+                "version": { "type": "string" },
+                "extensions": { "type": "array", "items": { "type": "string" } },
+                "backend": { "type": "string" },
+                "supportsRoundTrip": { "type": "boolean" },
+                "supportsSourcePositions": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "errors": [
+    { "code": "INVALID_ARGUMENT", "retryable": false, "modelHint": "检查参数类型、必填项与 oneOf 约束后重试。" },
+    { "code": "SOURCE_TOO_LARGE", "retryable": false, "modelHint": "分段读取或调大 maxBytes（不得超过后端上限）。" },
+    { "code": "PATH_FORBIDDEN", "retryable": false, "modelHint": "改用工作区内的相对路径，不要传绝对路径或 ..。" },
+    { "code": "DOC_NOT_FOUND", "retryable": false, "modelHint": "句柄可能已过期，重新调用 md_parse 获取 docId。" },
+    { "code": "VERSION_CONFLICT", "retryable": false, "modelHint": "先 md_query 获取最新 version，再基于新版本重放 patch。" },
+    { "code": "INVALID_POINTER", "retryable": false, "modelHint": "指针格式错误，根节点写 /；用 md_query 确认路径。" },
+    { "code": "NODE_NOT_FOUND", "retryable": false, "modelHint": "目标节点不存在或已被前序 patch 删除，重新 query。" },
+    { "code": "PATCH_INVALID", "retryable": false, "modelHint": "patch 缺少该 op 必填字段，或 value 不是完整 IR 节点。" },
+    { "code": "PATCH_CONFLICT", "retryable": false, "modelHint": "patch 之间互相冲突，拆成更小批次重试。" },
+    { "code": "FLAVOR_UNSUPPORTED", "retryable": false, "modelHint": "调用 md_list_flavors 查看可用语法风格。" },
+    { "code": "MAX_NODES_EXCEEDED", "retryable": false, "modelHint": "IR 被截断，改用 md_query 分块读取。" },
+    { "code": "UNSAFE_CONTENT", "retryable": false, "modelHint": "源码含不安全 HTML/链接，先消毒或确认可信来源。" },
+    { "code": "RATE_LIMITED", "retryable": true, "modelHint": "稍后重试，并减少返回体积。" },
+    { "code": "BACKEND_ERROR", "retryable": true, "modelHint": "后端内部错误，可原样重试一次；仍失败则报告。" }
+  ],
+  "errorEnvelope": {
+    "isError": true,
+    "content": [{ "type": "text", "text": "人类可读的错误说明" }],
+    "structuredContent": {
+      "type": "object",
+      "required": ["code", "message", "hint", "retryable"],
+      "properties": {
+        "code": { "type": "string", "description": "必须是 errors 中列出的稳定领域错误码。" },
+        "message": { "type": "string" },
+        "hint": { "type": "string", "description": "给模型的自我修正建议。" },
+        "path": { "type": "string", "description": "触发错误的节点指针，适用时返回。" },
+        "retryable": { "type": "boolean" }
+      }
+    }
+  },
+  "conformance": {
+    "minimumToolSet": ["md_parse", "md_query", "md_apply_patch", "md_commit", "md_validate", "md_render", "md_extract"],
+    "backendRequirements": [
+      "输出必须符合 json-ir.schema.json；同一份语料在 17 个后端产出相同 IR（node.data 不参与比较）。",
+      "所有工具错误必须映射为 errors 中的稳定错误码，不得返回裸露的异常文本。",
+      "写操作必须支持 dryRun 与 idempotencyKey，commit 必须产生 unified diff。",
+      "不能无损回写的后端必须在 meta.supportsRoundTrip 中声明 false，并由 md_render 提示。",
+      "html 输出默认消毒；不可信链接 scheme 必须拒绝。"
+    ]
+  }
+}

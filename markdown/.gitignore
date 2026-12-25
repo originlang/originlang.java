@@ -1,0 +1,205 @@
+# originlang-markdown — 17 语言实现的统一忽略规则
+#
+# 原则：只忽略「可再生」的构建产物、依赖缓存、编辑器和本地工具状态。
+# 源码、spec/ 契约文件、以及需要提交的锁文件（Cargo.lock / Package.resolved /
+# package-lock.json / yarn.lock / go.sum）一律保留。
+# spec/ 下 4 个契约文件为定稿内容，任何规则都不得匹配它们。
+
+# ================================================================ OS / 编辑器
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+*~
+*.swp
+*.swo
+*.swn
+.idea/
+*.iml
+.vscode/
+*.code-workspace
+.settings/
+.classpath
+.project
+*.sublime-workspace
+
+# ================================================================ 本地工具状态
+# WorkBuddy 会话与自动化记忆：本机产生，不属于项目源码。
+# 注意：仅忽略，不要删除该目录（automation 运行需要读取其中的记忆）。
+# 若希望把这些记忆纳入版本控制，删掉下面这一行即可。
+.workbuddy/
+
+# ================================================================ 通用构建产物
+build/
+dist/
+out/
+coverage/
+*.log
+*.tmp
+*.bak
+*.orig
+*.dSYM/
+
+# ================================================================ kotlin (Gradle / JVM)
+.gradle/
+.kotlin/
+gradle-app.setting
+*.hprof
+*.class
+*.jar
+*.war
+# Gradle wrapper 的 jar 属于源码基础设施，必须提交。
+!gradle/wrapper/gradle-wrapper.jar
+
+# ================================================================ rust (Cargo)
+target/
+**/*.rs.bk
+*.pdb
+# Cargo.lock 保留提交，用于复现测试依赖。
+
+# ================================================================ swift (SwiftPM / Xcode)
+.build/
+Packages/
+xcuserdata/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+.swiftpm/configuration/registries.json
+.swiftpm/security/
+.swiftpm/xcode/
+.netrc
+# Package.resolved 保留提交。
+
+# ================================================================ javascript (Node)
+node_modules/
+.npm/
+.nyc_output/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tsbuildinfo
+# package-lock.json / yarn.lock / pnpm-lock.yaml 保留提交。
+
+# ================================================================ python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+*.egg
+
+# ================================================================ go
+*.test
+coverage.out
+# go.sum 保留提交。
+
+# ================================================================ java (Maven)
+# target/ 已在「通用构建产物」段忽略（Maven 与 Cargo 共用该目录名）。
+
+# ================================================================ cpp (CMake)
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+CTestTestfile.cmake
+cmake_install.cmake
+Testing/
+compile_commands.json
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.out
+
+# ================================================================ csharp (.NET)
+[Bb]in/
+[Oo]bj/
+.vs/
+TestResults/
+*.user
+*.suo
+*.userprefs
+*.nupkg
+
+# ================================================================ php (Composer)
+# vendor/ 为跨语言依赖目录（Go / PHP / Ruby），统一在文件末尾忽略。
+composer.phar
+composer.lock
+.phpunit.result.cache
+.phpunit.cache/
+
+# ================================================================ ruby (Bundler / RDoc)
+.bundle/
+Gemfile.lock
+*.gem
+.yardoc/
+/ruby/doc/
+/rdoc/
+
+# ================================================================ dart
+.dart_tool/
+.packages
+.pub-cache/
+pubspec.lock
+*.g.dart
+*.freezed.dart
+*.mocks.dart
+
+# ================================================================ elixir (Mix)
+_build/
+deps/
+cover/
+*.ez
+*.beam
+erl_crash.dump
+
+# ================================================================ zig
+.zig-cache/
+zig-cache/
+zig-out/
+
+# ================================================================ julia
+Manifest.toml
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+docs/build/
+
+# ================================================================ ocaml (Dune)
+# _build/ 已在 elixir 段忽略（Dune 与 Mix 共用该目录名）。
+*.cmi
+*.cmo
+*.cmx
+*.cmxa
+*.cma
+*.cmt
+*.cmti
+*.annot
+*.install
+.merlin
+*.byte
+*.native
+
+# ================================================================ lua (LuaRocks)
+*.rock
+lua_modules/
+.luarocks/
+
+# ================================================================ 依赖目录（跨语言）
+# Go / PHP / Ruby 都会把第三方依赖放在 vendor/。
+vendor/

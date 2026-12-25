@@ -1,0 +1,24 @@
+# 启用 Vendor Mode：外部依赖的本地副本存放在 <workspace>/vendor_src
+common --vendor_dir=vendor_src
+
+# 统一 JDK 版本：固定使用 Bazel 管理的 remotejdk 25
+# 1. 目标代码语言版本（javac 的 -release 级别）
+common --java_language_version=25
+# 2. 目标编译/运行所用 JDK（真正决定用哪个 JDK）
+common --java_runtime_version=remotejdk_25
+# 3. Bazel 自身 Java 工具（java_binary/java_test 等规则使用）的版本
+common --tool_java_language_version=25
+common --tool_java_runtime_version=remotejdk_25
+
+# 原生工具链在 workspace 之外，action 必须 local 并继承宿主环境。
+build --action_env=PATH
+build --action_env=HOME
+build --action_env=CARGO_HOME
+build --action_env=RUSTUP_HOME
+build --action_env=GOPATH
+build --action_env=GOMODCACHE
+build --action_env=GOCACHE
+build --action_env=GOTOOLCHAIN
+build --action_env=JAVA_HOME
+build --action_env=DOTNET_ROOT
+build --strategy=Genrule=local

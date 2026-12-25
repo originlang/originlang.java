@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://originlang.dev/spec/json-ir-1.0.0.schema.json",
+  "title": "OriginLang Markdown JSON IR 1.0.0",
+  "description": "17 个语言后端共用的 Markdown 中间表示。设计目标：模型可序列化读取、可稳定寻址、可做声明式 patch，并在跨语言 golden test 中逐字节对齐。扩展字段只能通过 node.data（键名以 x_ 开头）携带，不得直接挂在节点上。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["irVersion", "root", "meta"],
+  "properties": {
+    "irVersion": {
+      "const": "1.0.0",
+      "description": "IR 语义版本。破坏性变更升 major，新增可选节点/属性升 minor。"
+    },
+    "root": {
+      "allOf": [
+        { "$ref": "#/$defs/node" },
+        {
+          "type": "object",
+          "required": ["type", "children"],
+          "properties": { "type": { "const": "root" } }
+        }
+      ],
+      "description": "文档根节点，type 必须为 root。"
+    },
+    "meta": { "$ref": "#/$defs/meta" }
+  },
+  "x-known-node-types": [
+    "root",
+    "paragraph",
+    "heading",
+    "text",
+    "emphasis",
+    "strong",
+    "link",
+    "image",
+    "inlineCode",
+    "break",
+    "thematicBreak",
+    "blockquote",
+    "codeBlock",
+    "htmlBlock",
+    "htmlInline",
+    "list",
+    "listItem",
+    "table",
+    "tableRow",
+    "tableCell",
+    "definition",
+    "footnoteReference",
+    "footnoteDefinition",
+    "strikethrough",
+    "yamlFrontmatter",
+    "mathInline",
+    "mathBlock",
+    "mdxJsxElement",
+    "mdxExpression",
+    "mdxEsm"
+  ],
+  "$defs": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9]*$",
+          "description": "节点类型。核心类型见根级 x-known-node-types；后端扩展类型必须使用相同命名风格，并在 meta.flavor 中声明。"
+        },
+        "stableId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "服务端分配的不透明稳定 ID。同一节点跨 patch 保持不变；客户端不得解析其含义。它比 JSON Pointer 更能抵抗兄弟节点插入导致的寻址漂移。"
+        },
+        "attrs": { "$ref": "#/$defs/attrs" },
+        "value": {
+          "type": "string",
+          "description": "仅叶子节点使用（text / inlineCode / codeBlock / html* / math* / yamlFrontmatter）。容器节点不得带 value。"
+        },
+        "children": {
+          "type": "array",
+          "maxItems": 100000,
+          "items": { "$ref": "#/$defs/node" },
+          "description": "子节点。叶子节点应省略该字段而不是传空数组。"
+        },
+        "sourcePos": {
+          "$ref": "#/$defs/position",
+          "description": "指向原始 source 的位置；由 patch 新建的节点无 sourcePos。"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": true,
+          "propertyNames": { "pattern": "^x_[A-Za-z0-9_]+$" },
+          "description": "后端私有扩展数据，键必须以 x_ 开头。core 字段不得放这里。"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "required": ["type"],
+            "properties": { "type": { "const": "heading" } }
+          },
+          "then": {
+            "type": "object",
+            "required": ["attrs"],
+            "properties": {
+              "attrs": {
+                "type": "object",
+                "required": ["depth"],
+                "properties": { "depth": { "type": "integer", "minimum": 1, "maximum": 6 } }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": ["type"],
+            "properties": { "type": { "enum": ["link", "image", "definition"] } }
+          },
+          "then": {
+            "type": "object",
+            "required": ["attrs"],
+            "properties": {
+              "attrs": {
+                "type": "object",
+                "required": ["url"],
+                "properties": { "url": { "type": "string" } }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": ["type"],
+            "properties": { "type": { "const": "list" } }
+          },
+          "then": {
+            "type": "object",
+            "required": ["attrs"],
+            "properties": {
+              "attrs": {
+                "type": "object",
+                "required": ["ordered"],
+                "properties": { "ordered": { "type": "boolean" } }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "attrs": {
+      "type": "object",
+      "additionalProperties": true,
+      "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9]*$" },
+      "description": "节点语义属性。未列出的键允许作为后端扩展，但跨语言 golden test 只比较已定义键。",
+      "properties": {
+        "depth": { "type": "integer", "minimum": 1, "maximum": 6, "description": "heading 级别" },
+        "url": { "type": "string", "description": "link / image / definition 的目标" },
+        "title": { "type": "string", "description": "link / image 的 title" },
+        "lang": { "type": "string", "description": "codeBlock 语言标识，可为空字符串" },
+        "meta": { "type": "string", "description": "codeBlock 语言后的附加信息" },
+        "ordered": { "type": "boolean", "description": "list 是否有序" },
+        "start": { "type": "integer", "minimum": 0, "description": "有序列表起始编号" },
+        "spread": { "type": "boolean", "description": "列表项之间是否有空行" },
+        "checked": { "type": "boolean", "description": "GFM 任务列表勾选状态" },
+        "align": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "enum": ["none", "left", "center", "right"] },
+          "description": "table 的列对齐，按列顺序"
+        },
+        "identifier": { "type": "string", "description": "footnote / 自定义锚点标识" },
+        "label": { "type": "string", "description": "引用式链接/脚注的规范化标签" },
+        "referenceType": { "type": "string", "enum": ["full", "collapsed", "shortcut"] },
+        "tagName": { "type": "string", "description": "mdxJsxElement 的标签名" },
+        "attributes": { "type": "object", "additionalProperties": true, "description": "mdxJsxElement 的属性" },
+        "expression": { "type": "string", "description": "mdxExpression 的表达式源码" }
+      }
+    },
+    "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "description": "end 为开区间端点（指向最后一个字符之后）。line/column 从 1 开始，column 按 Unicode 标量计数；offset 为 0 起算的 UTF-8 字节偏移。",
+      "properties": {
+        "start": { "$ref": "#/$defs/point" },
+        "end": { "$ref": "#/$defs/point" }
+      }
+    },
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "column", "offset"],
+      "properties": {
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 },
+        "offset": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["flavor", "flavorVersion", "backend", "sourceSha256", "sourceBytes", "lineCount", "nodeCount"],
+      "properties": {
+        "flavor": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9+._-]*$",
+          "description": "语法风格，如 CommonMark / GFM / MDX / GFM+frontmatter。"
+        },
+        "flavorVersion": {
+          "type": "string",
+          "description": "规范版本，如 0.31.2。与 flavor 一起决定是否支持某语法。"
+        },
+        "backend": { "type": "string", "description": "后端标识，如 rust:comrak / kotlin:jetbrains-markdown。" },
+        "backendVersion": { "type": "string", "description": "后端库版本。" },
+        "sourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "原始 UTF-8 source 的 SHA-256，用于确认 patch 基于同一份输入。"
+        },
+        "sourceBytes": { "type": "integer", "minimum": 0 },
+        "lineCount": { "type": "integer", "minimum": 0 },
+        "nodeCount": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "boolean", "default": false, "description": "是否因 maxNodes / maxBytes 截断了 IR。" },
+        "hasUnsafeHtml": { "type": "boolean", "default": false, "description": "源文档中是否含原始 HTML，渲染时需消毒。" },
+        "supportsRoundTrip": { "type": "boolean", "default": false, "description": "该后端能否无损回写 Markdown（保留空白/换行风格）。" }
+      }
+    }
+  }
+}
