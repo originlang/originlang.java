@@ -51,6 +51,16 @@ OriginLang 是一个面向企业场景的 Java 基础代码库，提供了常见
 | `originlang-admin-webmvc` | RBAC 能力模块（MVC） | 面向 Servlet/WebMVC + JPA 的共享 RBAC 表、仓储、控制器与自动配置。 |
 | `originlang-admin-webflux` | RBAC 能力模块（WebFlux） | 面向 Reactive/WebFlux + R2DBC 的共享 RBAC 表、仓储、控制器与自动配置。 |
 
+### 独立模块
+
+以下模块为独立 Maven 模块（不参与根工程 reactor）：
+
+| 模块 | 定位 | 说明 |
+| --- | --- | --- |
+| `markdown` | 独立 Maven 模块 | Markdown 解析与 AI 工具后端（`MarkdownKit`）。 |
+| `sqlite` | 独立 Maven 模块 | 基于 [sqlite-jdbc](https://github.com/xerial/sqlite-jdbc) 的 SQLite 封装（`SqliteDatabase`），内嵌官方 SQLite 3.55.0。 |
+| `seed` | 独立 Maven 模块 | 零依赖最小种子骨架（`SeedKit`）。 |
+
 ### 模块放置建议
 
 - 新增通用代码：优先放 `originlang-base-lib`。
@@ -69,6 +79,11 @@ OriginLang 是一个面向企业场景的 Java 基础代码库，提供了常见
 
 ```bash
 mvn clean install "-Dmaven.test.skip=true"
+
+# 独立模块
+cd markdown && mvn test
+cd sqlite && mvn test
+cd seed && mvn -DskipTests package && javac -cp target/classes -d target/test-classes test/SeedTest.java && java -cp target/classes:target/test-classes dev.originlang.seed.SeedTest
 ```
 
 ## 开发者本地构建与发布

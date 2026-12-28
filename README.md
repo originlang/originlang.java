@@ -17,6 +17,14 @@ OriginLang is a modular Java base project for enterprise applications. It provid
 - Hibernate 7.x
 - QueryDSL (OpenFeign)
 
+## 功能矩阵
+
+| 功能 | 目录 | 主要依赖 |
+| --- | --- | --- |
+| Markdown 解析与 AI 工具 | `markdown/` | [Jackson](https://github.com/FasterXML/jackson-databind) 2.17.2 |
+| JSON 解析 / 序列化 / JSON Pointer | `json/` | [Jackson](https://github.com/FasterXML/jackson-databind) 2.17.2 |
+| 种子骨架（零依赖） | `seed/` | 无（JDK 标准库） |
+
 ## Module Guide
 
 This repository is a Maven multi-module codebase. New functionality should be placed in the lowest reusable layer instead of keeping shared logic inside runnable applications.
@@ -55,6 +63,16 @@ The following modules are part of the root reactor build:
 | `originlang-admin-webmvc` | RBAC capability module (MVC) | Shared Servlet/WebMVC + JPA RBAC tables, repositories, controllers, and auto-configuration. |
 | `originlang-admin-webflux` | RBAC capability module (WebFlux) | Shared Reactive/WebFlux + R2DBC RBAC tables, repositories, controllers, and auto-configuration. |
 
+### Standalone Modules
+
+The following modules are standalone Maven modules (not part of the root reactor):
+
+| Module | Role | Description |
+| --- | --- | --- |
+| `markdown` | Standalone Maven module | Markdown backend (`MarkdownKit`). |
+| `sqlite` | Standalone Maven module | SQLite wrapper (`SqliteDatabase`) based on [sqlite-jdbc](https://github.com/xerial/sqlite-jdbc) with embedded official SQLite 3.55.0. |
+| `seed` | Standalone Maven module | Dependency-free minimal seed skeleton (`SeedKit`). |
+
 ### Placement Guidelines
 
 - New generic code: prefer `originlang-base-lib`.
@@ -73,6 +91,14 @@ The following modules are part of the root reactor build:
 
 ```bash
 mvn clean install "-Dmaven.test.skip=true"
+```
+
+Standalone modules:
+
+```bash
+cd markdown && mvn test
+cd sqlite && mvn test
+cd seed && mvn -DskipTests package && javac -cp target/classes -d target/test-classes test/SeedTest.java && java -cp target/classes:target/test-classes dev.originlang.seed.SeedTest
 ```
 
 ## Developer Commands
@@ -104,5 +130,5 @@ bazel build //:build
 bazel build //:test
 ```
 
-原生构建：根工程 `mvn clean install`；markdown：`cd markdown && mvn test`。
-Bazel 入口封装独立的 markdown 模块；Spring 多模块继续走 Maven。
+原生构建：根工程 `mvn clean install`；markdown：`cd markdown && mvn test`；json：`cd json && mvn test`；sqlite：`cd sqlite && mvn test`；seed：`cd seed && mvn -DskipTests package`。
+Bazel 入口封装独立的 markdown、json、sqlite、seed 模块（`bazel build //:markdown`、`bazel build //:json`、`bazel build //:sqlite`、`bazel build //:seed`）；Spring 多模块继续走 Maven。
