@@ -1,0 +1,10 @@
+# Maven build output
+target/
+
+# OS / 编辑器 / 本地工具
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+.workbuddy/

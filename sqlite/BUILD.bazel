@@ -1,0 +1,28 @@
+load("//bazel:native.bzl", "native_stamp")
+
+package(default_visibility = ["//visibility:public"])
+
+SRCS = glob(
+    ["**"],
+    exclude = [
+        "**/target/**",
+    ],
+)
+
+native_stamp(
+    name = "build",
+    srcs = SRCS,
+    cmd = """
+cd "$$(dirname $(location pom.xml))"
+mvn -q -DskipTests package
+""",
+)
+
+native_stamp(
+    name = "test",
+    srcs = SRCS,
+    cmd = """
+cd "$$(dirname $(location pom.xml))"
+mvn -q test
+""",
+)
